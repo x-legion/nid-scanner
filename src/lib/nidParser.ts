@@ -10,6 +10,7 @@ export interface NidField {
 }
 
 export interface ParsedNid {
+  cardType: 'smart' | 'old'
   raw: string
   fields: NidField[]
   summary: {
@@ -130,7 +131,12 @@ function formatYyyymmdd(v: string): string {
 }
 
 export function parseBangladeshNid(rawText: string): ParsedNid {
-  // Normalize control characters (<RS>, <GS>, <EOT> or ASCII 0x1E, 0x1D, 0x04)
+  // Detect Old Laminated NID XML-like format (<pin>...</pin><name>...</name><DOB>...)
+  if (/<pin>|<name>|<DOB>/i.test(rawText)) {
+    return parseOldNid(rawText)
+  }
+
+  // Smart NID format: normalize control characters (<RS>, <GS>, <EOT> or ASCII 0x1E, 0x1D, 0x04)
   const cleaned = rawText
     .replace(/^<\][^?]?\??(<RS>|\x1e)?/, '')
     .replace(/(<EOT>|\x04)$/, '')
@@ -165,5 +171,86 @@ export function parseBangladeshNid(rawText: string): ParsedNid {
     })
   }
 
-  return { raw: rawText, fields, summary }
+  return { cardType: 'smart', raw: rawText, fields, summary }
+}
+
+function parseOldNid(rawText: string): ParsedNid {
+  const fields: NidField[] = []
+  const summary: ParsedNid['summary'] = {}
+
+  const extractTag = (tag: string): string | null => {
+    const match = rawText.match(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`, 'i'))
+    return match ? match[1] : null
+  }
+
+  const name = extractTag('name')
+  if (name !== null) {
+    summary.name = name.trim()
+    fields.push({
+      key: 'NM',
+      rawValue: name,
+      formattedValue: name.trim(),
+      label: FIELD_META.NM.label,
+      description: FIELD_META.NM.description,
+      category: 'identity',
+    })
+  }
+
+  const pin = extractTag('pin')
+  if (pin !== null) {
+    summary.oldNid = pin.trim()
+    fields.push({
+      key: 'PIN',
+      rawValue: pin,
+      formattedValue: pin.trim(),
+      label: { en: 'Old NID Number (PIN)', bn: 'পুরাতন এনআইডি নম্বর (PIN)' },
+      description: {
+        en: '13-digit or 17-digit Personal Identification Number from the old laminated NID.',
+        bn: 'পুরাতন লেমিনেটেড এনআইডি কার্ডের ১৩ বা ১৭ সংখ্যার পিন নম্বর।',
+      },
+      category: 'identity',
+    })
+  }
+
+  const dob = extractTag('DOB')
+  if (dob !== null) {
+    summary.dob = dob.trim()
+    fields.push({
+      key: 'BR',
+      rawValue: dob,
+      formattedValue: dob.trim(),
+      label: FIELD_META.BR.label,
+      description: FIELD_META.BR.description,
+      category: 'identity',
+    })
+  }
+
+  const fp = extractTag('FP')
+  if (fp !== null) {
+    fields.push({
+      key: 'FP',
+      rawValue: `[Binary FMR ${fp.length} chars]`,
+      formattedValue: `FMR Biometric Minutiae (${fp.length} bytes)`,
+      label: { en: 'Fingerprint Template (FMR)', bn: 'আঙুলের ছাপ ডেটা (FMR)' },
+      description: {
+        en: 'ISO/IEC 19794-2 binary fingerprint minutiae stored on old NID cards.',
+        bn: 'পুরাতন এনআইডি কার্ডে সংরক্ষিত আঙুলের ছাপের বাইনারি টেমপ্লেট।',
+      },
+      category: 'security',
+    })
+  }
+
+  const ds = extractTag('ds')
+  if (ds !== null) {
+    fields.push({
+      key: 'DS',
+      rawValue: `[Binary DS ${ds.length} chars]`,
+      formattedValue: `Digital Signature (${ds.length} bytes)`,
+      label: FIELD_META.SG.label,
+      description: FIELD_META.SG.description,
+      category: 'security',
+    })
+  }
+
+  return { cardType: 'old', raw: rawText, fields, summary }
 }
