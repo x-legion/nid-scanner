@@ -17,6 +17,7 @@ import {
 } from 'lucide-react'
 import { decodeImageFile, decodeVideoFrame } from '@/lib/decoderClient'
 import { parseBangladeshNid, type Lang, type ParsedNid } from '@/lib/nidParser'
+import { FingerprintCanvas } from '@/components/FingerprintCanvas'
 
 const COPY = {
   bn: {
@@ -440,6 +441,22 @@ export function App() {
                     {t.oldNidWarningBody}
                   </p>
                 </div>
+              </div>
+            )}
+
+            {parsed.fmrData && parsed.fmrData.minutiae.length > 0 && (
+              <div className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-300">
+                    {lang === 'bn'
+                      ? `বারকোড থেকে প্রাপ্ত আঙুলের ছাপ (${parsed.fmrData.minutiae.length}টি পয়েন্ট)`
+                      : `Extracted Fingerprint (${parsed.fmrData.minutiae.length} Minutiae)`}
+                  </h3>
+                  <span className="rounded bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300">
+                    ISO 19794-2 FMR
+                  </span>
+                </div>
+                <FingerprintCanvas data={parsed.fmrData} />
               </div>
             )}
 

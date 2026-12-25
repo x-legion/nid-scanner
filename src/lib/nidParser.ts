@@ -9,10 +9,25 @@ export interface NidField {
   category: 'identity' | 'admin' | 'security'
 }
 
+export interface FmrMinutia {
+  x: number
+  y: number
+  angleDeg: number
+  type: 'ending' | 'bifurcation' | 'other'
+  quality: number
+}
+
+export interface FmrData {
+  width: number
+  height: number
+  minutiae: FmrMinutia[]
+}
+
 export interface ParsedNid {
   cardType: 'smart' | 'old'
   raw: string
   fields: NidField[]
+  fmrData?: FmrData
   summary: {
     name?: string
     smartNid?: string
@@ -226,21 +241,9 @@ function parseOldNid(rawText: string): ParsedNid {
   }
 
   const fp = extractTag('FP')
+  let fmrData: FmrData | undefined
   if (fp !== null) {
-    const hexPreview = Array.from(fp)
-      .map((ch) => ch.charCodeAt(0).toString(16).padStart(2, '0').toUpperCase())
-      .join(' ')
-    fields.push({
-      key: 'FP',
-      rawValue: hexPreview,
-      formattedValue: hexPreview,
-      label: { en: 'Fingerprint Template (FMR Hex)', bn: 'আঙুলের ছাপ কোড (FMR Hex)' },
-      description: {
-        en: `ISO/IEC 19794-2 binary fingerprint minutiae (${fp.length} bytes) stored unencrypted in the barcode.`,
-        bn: `বারকোডে এনক্রিপশন ছাড়াই সংরক্ষিত আঙুলের ছাপের বাইনারি কোড (${fp.length} বাইট)।`,
-      },
-      category: 'security',
-    })
+    fmrData = parseFmrMinutiae(fp)
   }
 
   const ds = extractTag('ds')
@@ -255,5 +258,38 @@ function parseOldNid(rawText: string): ParsedNid {
     })
   }
 
-  return { cardType: 'old', raw: rawText, fields, summary }
+  return { cardType: 'old', raw: rawText, fields, fmrData, summary }
+}
+
+function parseFmrMinutiae(fpRaw: string): FmrData | undefined {
+  const bytes = new Uint8Array(fpRaw.length)
+  for (let i = 0; i < fpRaw.length; i++) {
+    bytes[i] = fpRaw.charCodeAt(i) & 0xff
+  }
+  if (bytes.length < 28) return undefined
+  // Check "FMR" magic header
+  if (bytes[0] !== 0x46 || bytes[1] !== 0x4d || bytes[2] !== 0x52) return undefined
+
+  const width = (bytes[14] << 8) | bytes[15] || 400
+  const height = (bytes[16] << 8) | bytes[17] || 500
+  const count = bytes[27]
+  const minutiae: FmrMinutia[] = []
+
+  let offset = 28
+  for (let i = 0; i < count && offset + 6 <= bytes.length; i++, offset += 6) {
+    const typeBits = (bytes[offset] >> 6) & 0x03
+    const x = ((bytes[offset] & 0x3f) << 8) | bytes[offset + 1]
+    const y = ((bytes[offset + 2] & 0x3f) << 8) | bytes[offset + 3]
+    const angleDeg = (bytes[offset + 4] / 256) * 360
+    const quality = bytes[offset + 5]
+    minutiae.push({
+      x,
+      y,
+      angleDeg,
+      type: typeBits === 1 ? 'ending' : typeBits === 2 ? 'bifurcation' : 'other',
+      quality,
+    })
+  }
+
+  return { width, height, minutiae }
 }
