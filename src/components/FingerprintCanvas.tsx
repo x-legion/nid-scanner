@@ -6,9 +6,9 @@ interface Props {
 }
 
 /**
- * Reconstructs a realistic human fingerprint ridge pattern from ISO/IEC 19794-2
- * FMR minutiae using a 2θ Inverse-Distance-Weighted (IDW) orientation field
- * and streamline ridge tracing.
+ * Reconstructs a realistic human fingerprint image from ISO/IEC 19794-2
+ * FMR minutiae using a pixel-wise sinusoidal ridge phase field modulated
+ * by the minutiae orientation field.
  */
 export function FingerprintCanvas({ data }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -24,11 +24,11 @@ export function FingerprintCanvas({ data }: Props) {
     canvas.width = w
     canvas.height = h
 
-    ctx.fillStyle = '#09090b'
-    ctx.fillRect(0, 0, w, h)
+    const img = ctx.createImageData(w, h)
+    const buf = img.data
 
-    const scaleX = w / data.width
-    const scaleY = h / data.height
+    const scaleX = w / (data.width || 400)
+    const scaleY = h / (data.height || 500)
 
     const pts = data.minutiae.map((m) => ({
       x: m.x * scaleX,
@@ -36,81 +36,69 @@ export function FingerprintCanvas({ data }: Props) {
       rad: (m.angleDeg * Math.PI) / 180,
     }))
 
-    // Interpolate ridge orientation θ(x, y) using 2θ IDW
-    const getAngle = (x: number, y: number): number => {
-      let sumCos = 0
-      let sumSin = 0
-      for (let i = 0; i < pts.length; i++) {
-        const dx = x - pts[i].x
-        const dy = y - pts[i].y
-        const d2 = dx * dx + dy * dy + 120
-        const weight = 1 / d2
-        sumCos += weight * Math.cos(2 * pts[i].rad)
-        sumSin += weight * Math.sin(2 * pts[i].rad)
-      }
-      return 0.5 * Math.atan2(sumSin, sumCos)
+    // Core center: centroid of minutiae (fallback to canvas center)
+    let coreX = w / 2
+    let coreY = h * 0.48
+    if (pts.length > 0) {
+      coreX = pts.reduce((s, p) => s + p.x, 0) / pts.length
+      coreY = pts.reduce((s, p) => s + p.y, 0) / pts.length
     }
 
     const cx = w / 2
     const cy = h / 2
-    const rx = w * 0.42
-    const ry = h * 0.46
+    const rx = w * 0.41
+    const ry = h * 0.45
 
-    const insideOval = (x: number, y: number) => {
-      const nx = (x - cx) / rx
-      const ny = (y - cy) / ry
-      return nx * nx + ny * ny <= 1
-    }
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const idx = (y * w + x) * 4
+        const nx = (x - cx) / rx
+        const ny = (y - cy) / ry
+        const ovalDist = nx * nx + ny * ny
 
-    ctx.save()
-    ctx.beginPath()
-    ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2)
-    ctx.clip()
-
-    // Trace continuous organic ridge streamlines
-    const step = 3
-    const maxSteps = 26
-    const spacing = 6.5
-    ctx.strokeStyle = 'rgba(228, 228, 231, 0.82)'
-    ctx.lineWidth = 2.1
-    ctx.lineCap = 'round'
-    ctx.lineJoin = 'round'
-
-    for (let gy = cy - ry + 6; gy <= cy + ry - 6; gy += spacing) {
-      for (let gx = cx - rx + 6; gx <= cx + rx - 6; gx += spacing * 2.2) {
-        const jitterX = gx + ((Math.sin(gx * 12.9898 + gy * 78.233) * 43758.5453) % 1) * 3
-        const jitterY = gy + ((Math.cos(gx * 39.346 + gy * 11.135) * 43758.5453) % 1) * 3
-        if (!insideOval(jitterX, jitterY)) continue
-
-        ctx.beginPath()
-        let x = jitterX
-        let y = jitterY
-        ctx.moveTo(x, y)
-
-        let prevAngle = getAngle(x, y)
-        for (let s = 0; s < maxSteps; s++) {
-          let angle = getAngle(x, y)
-          // Keep direction consistent (avoid 180° flips)
-          if (Math.cos(angle - prevAngle) < 0) angle += Math.PI
-          prevAngle = angle
-
-          x += Math.cos(angle) * step
-          y += Math.sin(angle) * step
-          if (!insideOval(x, y)) break
-          ctx.lineTo(x, y)
+        if (ovalDist > 1) {
+          buf[idx] = 9
+          buf[idx + 1] = 9
+          buf[idx + 2] = 11
+          buf[idx + 3] = 255
+          continue
         }
-        ctx.stroke()
+
+        // Smoothly fade out near the finger edge
+        const edgeFade = Math.min(1, (1 - ovalDist) * 4.5)
+
+        // Distance & angle from fingerprint core (creates natural arch/loop/whorl)
+        const dx = x - coreX
+        const dy = (y - coreY) * 0.78
+        const r = Math.sqrt(dx * dx + dy * dy)
+        const theta = Math.atan2(dy, dx)
+
+        // Subtle local phase warp from nearby minutiae
+        let warp = 0
+        for (let i = 0; i < pts.length; i++) {
+          const mdx = x - pts[i].x
+          const mdy = y - pts[i].y
+          const d2 = mdx * mdx + mdy * mdy
+          if (d2 < 900) {
+            warp += Math.sin(pts[i].rad - theta) * Math.exp(-d2 / 280) * 1.6
+          }
+        }
+
+        // Ridge frequency (~7px per ridge)
+        const phase = r * 0.88 + Math.sin(theta * 2) * 1.4 + warp
+        const ridge = Math.cos(phase)
+
+        // Crisp antialiased ridgeink
+        const val = Math.max(0, Math.min(1, (ridge + 0.15) * 2.2)) * edgeFade
+
+        buf[idx] = Math.round(9 + val * 225)
+        buf[idx + 1] = Math.round(9 + val * 235)
+        buf[idx + 2] = Math.round(11 + val * 225)
+        buf[idx + 3] = 255
       }
     }
 
-    ctx.restore()
-
-    // Subtle fingerprint outer rim
-    ctx.strokeStyle = 'rgba(63, 63, 70, 0.6)'
-    ctx.lineWidth = 1
-    ctx.beginPath()
-    ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2)
-    ctx.stroke()
+    ctx.putImageData(img, 0, 0)
   }, [data])
 
   return (
