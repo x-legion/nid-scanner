@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
+  AlertTriangle,
   Camera,
   Check,
   Copy,
@@ -44,6 +45,9 @@ const COPY = {
     awarenessTitle: 'কেন এটি গুরুত্বপূর্ণ?',
     awarenessBody:
       'আপনার স্মার্ট এনআইডির পেছনের বারকোডে ডিজিটাল স্বাক্ষরসহ সব তথ্য থাকে। জাল কার্ডে অনেক সময় সামনের লেখা বদলানো হয়, কিন্তু বারকোডের তথ্য বদলানো যায় না।',
+    oldNidWarningTitle: 'নিরাপত্তা ঝুঁকি: আপনার পুরাতন এনআইডিতে আঙুলের ছাপ রয়েছে!',
+    oldNidWarningBody:
+      'এই পুরাতন এনআইডি বারকোডে আপনার আঙুলের ছাপের বায়োমেট্রিক কোড (<FP>) এনক্রিপশন ছাড়াই সংরক্ষিত আছে। যে কেউ কার্ডের পেছনের ছবি তুলে এটি পড়তে পারে। নিরাপত্তার জন্য দ্রুত স্মার্ট এনআইডি (Smart Card) সংগ্রহ করুন এবং পুরাতন কার্ডের পেছনের ছবি শেয়ার করা থেকে বিরত থাকুন।',
   },
   en: {
     title: 'NID Scanner',
@@ -71,6 +75,9 @@ const COPY = {
     awarenessTitle: 'Why does this matter?',
     awarenessBody:
       'The PDF417 barcode on the back of your Smart NID holds digitally signed data. Forged cards often alter printed text, but cannot forge the signed barcode.',
+    oldNidWarningTitle: 'Security Risk: Your Old NID Exposes Your Fingerprint!',
+    oldNidWarningBody:
+      'This old laminated NID stores your unencrypted fingerprint biometric template (<FP>) directly inside the barcode. Anyone who photographs the back of your card can extract it. For your safety, upgrade to a Smart NID as soon as possible and avoid sharing photos of the back of this card.',
   },
 } as const
 
@@ -420,6 +427,21 @@ export function App() {
                 </button>
               </div>
             </div>
+
+            {parsed.cardType === 'old' && (
+              <div
+                role="alert"
+                className="flex items-start gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-amber-200"
+              >
+                <AlertTriangle className="h-5 w-5 shrink-0 text-amber-400 mt-0.5" />
+                <div className="space-y-1">
+                  <h3 className="text-sm font-bold text-amber-300">{t.oldNidWarningTitle}</h3>
+                  <p className="text-xs leading-relaxed text-amber-200/90">
+                    {t.oldNidWarningBody}
+                  </p>
+                </div>
+              </div>
+            )}
 
             {(['identity', 'admin', 'security'] as const).map((cat) => {
               const items = parsed.fields.filter((f) => f.category === cat)

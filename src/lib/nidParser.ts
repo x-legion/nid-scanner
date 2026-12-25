@@ -227,14 +227,17 @@ function parseOldNid(rawText: string): ParsedNid {
 
   const fp = extractTag('FP')
   if (fp !== null) {
+    const hexPreview = Array.from(fp)
+      .map((ch) => ch.charCodeAt(0).toString(16).padStart(2, '0').toUpperCase())
+      .join(' ')
     fields.push({
       key: 'FP',
-      rawValue: `[Binary FMR ${fp.length} chars]`,
-      formattedValue: `FMR Biometric Minutiae (${fp.length} bytes)`,
-      label: { en: 'Fingerprint Template (FMR)', bn: 'আঙুলের ছাপ ডেটা (FMR)' },
+      rawValue: hexPreview,
+      formattedValue: hexPreview,
+      label: { en: 'Fingerprint Template (FMR Hex)', bn: 'আঙুলের ছাপ কোড (FMR Hex)' },
       description: {
-        en: 'ISO/IEC 19794-2 binary fingerprint minutiae stored on old NID cards.',
-        bn: 'পুরাতন এনআইডি কার্ডে সংরক্ষিত আঙুলের ছাপের বাইনারি টেমপ্লেট।',
+        en: `ISO/IEC 19794-2 binary fingerprint minutiae (${fp.length} bytes) stored unencrypted in the barcode.`,
+        bn: `বারকোডে এনক্রিপশন ছাড়াই সংরক্ষিত আঙুলের ছাপের বাইনারি কোড (${fp.length} বাইট)।`,
       },
       category: 'security',
     })
